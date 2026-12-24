@@ -1,5 +1,9 @@
-// Deterministic duel log: canonical JSON, short FNV-1a hash, export/import.
+// Deterministic duel log: canonical JSON, 16-hex hash, export/import.
 // Same seed + same two bots always produce the identical log and hash.
+// The hash is two independent 32-bit FNV lanes over the canonical log:
+// lane 1 is the classic FNV-1a (the old 8-hex prefix is preserved), lane 2
+// is FNV-1 walked backwards with position mixing. A forked duel therefore
+// gets its own full 16-hex identity next to the original's.
 
 export function canonicalDuelLog(duel) {
   return {
@@ -18,12 +22,18 @@ export function canonicalDuelLog(duel) {
 
 export function duelLogHash(duel) {
   const text = JSON.stringify(canonicalDuelLog(duel));
-  let h = 0x811c9dc5;
+  let laneA = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
+    laneA ^= text.charCodeAt(i);
+    laneA = Math.imul(laneA, 0x01000193);
   }
-  return (h >>> 0).toString(16).padStart(8, '0');
+  let laneB = 0x9e3779b1;
+  for (let i = text.length - 1; i >= 0; i--) {
+    laneB = Math.imul(laneB, 0x85ebca6b);
+    laneB ^= text.charCodeAt(i) + i;
+  }
+  const hex = (h) => (h >>> 0).toString(16).padStart(8, '0');
+  return hex(laneA) + hex(laneB);
 }
 
 export function exportDuelLogJson(duel) {
@@ -65,15 +75,20 @@ export function duelStats(duel) {
   return stats;
 }
 
-// CSV export (Developer screen): leaderboard table and full duel log.
+// CSV export (Developer screen): season table with Elo + coach grade, duel log.
 const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 const csvLines = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 
 export function leaderboardCsv(table) {
   return csvLines([
-    ['rank', 'bot', 'played', 'wins', 'draws', 'losses', 'league_points', 'avg_score'],
+    ['rank', 'bot', 'played', 'wins', 'draws', 'losses', 'league_points', 'elo',
+      'coach_grade', 'coach_score', 'captured_pct', 'left_on_table', 'regret_per_order',
+      'avg_score', 'regret', 'missed_steals'],
     ...table.map((r, i) => [i + 1, r.name, r.played, r.wins, r.draws, r.losses,
-      r.leaguePoints, r.avgScore.toFixed(2)]),
+      r.leaguePoints, Math.round(r.elo ?? 1500), r.grade ?? '', (r.coachScore ?? 0).toFixed(1),
+      (r.capturedPct ?? 0).toFixed(1), r.leftOnTable ?? r.regret ?? 0,
+      (r.regretPerOrder ?? 0).toFixed(3), r.avgScore.toFixed(2),
+      r.regret ?? 0, r.missedSteals ?? 0]),
   ]);
 }
 

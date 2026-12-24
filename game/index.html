@@ -3,24 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BotArena Pasar Malam — 30 Orders ×2, 7 Bots, Seed + Hash Replay</title>
+<title>BotArena: 12 bots, 408-duel season, 24,480 orders — fork lab, Elo league, regret heatmap, seed+hash replay</title>
 <link rel="stylesheet" href="src/arena-style.css">
 </head>
 <body>
 <header class="masthead">
-  <div class="lanterns" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <h1>🏮 BotArena <span>Pasar Malam</span></h1>
+  <div class="logo">BOT<span>ARENA</span></div>
+  <div class="tagline">Sealed-bid duels · 30 orders ×2, seats swapped · lowest valid bid wins, ties → Seat A</div>
   <nav class="tabs" id="tabs">
     <button data-screen="arena" class="on">Arena</button>
+    <button data-screen="fork">🍴 Fork Lab</button>
     <button data-screen="replay">⏪ Replay</button>
-    <button data-screen="league">🏆 Leaderboard + Bracket</button>
+    <button data-screen="league">🏆 Season</button>
     <button data-screen="lab">🧪 Version Lab</button>
-    <button data-screen="dev">🛠 Developer</button>
+    <button data-screen="dev">🛠 Developer SDK</button>
     <button id="themeBtn" title="Toggle dark / light theme">☀ Light</button>
   </nav>
 </header>
 <main id="screen"></main>
-<footer>Lowest valid bid wins · equal bids → Seat A · same seed + same bots = same log hash, always.</footer>
+<footer>Same seed + same bots = same 16-hex log hash, always · static files, no network, no tracking.</footer>
 <script type="module" src="src/arena-ui-screens.js"></script>
 </body>
 </html>

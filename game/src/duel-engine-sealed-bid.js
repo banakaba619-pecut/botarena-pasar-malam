@@ -1,10 +1,14 @@
-// BotArena Pasar Malam — sealed-bid duel engine, rules exactly as briefed.
+// BotArena — sealed-bid duel engine, rules exactly as briefed.
 // 30 orders, size 1-5, ceiling 8-28, capacity 24 per playing, cost 3/unit,
 // valid bid: integer, above cost, at most ceiling, capacity enough.
 // Lowest valid bid wins; equal bids -> Seat A priority (fixed, shown in UI).
 // Winner spends capacity, earns bid - cost. Sequence played twice, seats
 // swapped, capacity reset each playing. Higher total wins, equal = draw.
-// No valid bid -> order goes to nobody.
+// No valid bid -> order goes to nobody. Pure and deterministic throughout:
+// no Date, no Math.random anywhere in the engine or the reference bots.
+// Fork Lab: runDuel accepts one bid override {playing, order, seat, bid};
+// that single bid is forced, every other bid is re-decided by the bots from
+// the new revealed history, so all 60 orders genuinely re-simulate.
 
 export const ORDERS_PER_DUEL = 30;
 export const START_CAPACITY = 24;
@@ -41,10 +45,10 @@ export function bidIsValid(bid, order, capacityLeft) {
 export function checkBid(bid, size, ceiling, capacityLeft) {
   const cost = size * COST_PER_UNIT;
   const checks = [
-    { rule: `integer bid`, ok: Number.isInteger(bid), detail: `bid ${bid}` },
-    { rule: `above cost`, ok: bid > cost, detail: `${bid} > cost ${COST_PER_UNIT}×${size} = ${cost}` },
-    { rule: `at most ceiling`, ok: bid <= ceiling, detail: `${bid} ≤ ceiling ${ceiling}` },
-    { rule: `capacity enough`, ok: capacityLeft >= size, detail: `capacity ${capacityLeft} ≥ size ${size}` },
+    { rule: 'integer bid', ok: Number.isInteger(bid), detail: `bid ${bid}` },
+    { rule: 'above cost', ok: bid > cost, detail: `${bid} > cost ${COST_PER_UNIT}×${size} = ${cost}` },
+    { rule: 'at most ceiling', ok: bid <= ceiling, detail: `${bid} ≤ ceiling ${ceiling}` },
+    { rule: 'capacity enough', ok: capacityLeft >= size, detail: `capacity ${capacityLeft} ≥ size ${size}` },
   ];
   const valid = checks.every((c) => c.ok);
   return {
@@ -70,7 +74,10 @@ export function visibleStateForBot(order, capacityLeft, ordersLeft, seat, seed, 
 }
 
 // One playing: botSeatA and botSeatB are {id, name, bid(state)->int|null}.
-export function playSequence(orders, botSeatA, botSeatB, seed, playing) {
+// override (Fork Lab) forces one seat's bid on one order; the rival still
+// bids blind from the same history, and both bots re-decide every later
+// order from the forked history — capacity, scores and adaptation included.
+export function playSequence(orders, botSeatA, botSeatB, seed, playing, override = null) {
   const seats = [
     { seat: 'A', bot: botSeatA, capacity: START_CAPACITY, score: 0, won: 0 },
     { seat: 'B', bot: botSeatB, capacity: START_CAPACITY, score: 0, won: 0 },
@@ -85,11 +92,14 @@ export function playSequence(orders, botSeatA, botSeatB, seed, playing) {
         oppWon: r.winnerSeat !== null && r.winnerSeat !== s.seat,
         profit: r.profit,
       }));
-      const raw = s.bot.bid(visibleStateForBot(
+      const forced = override && override.playing === playing
+        && override.order === order.index && override.seat === s.seat;
+      const raw = forced ? override.bid : s.bot.bid(visibleStateForBot(
         order, s.capacity, ORDERS_PER_DUEL - order.index + 1, s.seat, seed,
         history, { own: s.score, opp: seats[1 - si].score }));
       const bid = raw === null || raw === undefined ? null : Math.trunc(raw);
-      return { seat: s.seat, botId: s.bot.id, bid, valid: bidIsValid(bid, order, s.capacity) };
+      return { seat: s.seat, botId: s.bot.id, bid, valid: bidIsValid(bid, order, s.capacity),
+        forked: !!forced };
     });
     const valid = bids.filter((b) => b.valid);
     let winner = null;
@@ -125,11 +135,13 @@ export function playSequence(orders, botSeatA, botSeatB, seed, playing) {
   return { playing, rows, seats: seats.map((s) => ({ seat: s.seat, botId: s.bot.id, score: s.score, won: s.won, capacityLeft: s.capacity })) };
 }
 
-// Full duel: same 30 orders twice, seats swapped, totals decide.
-export function runDuel(botX, botY, seed) {
+// Full duel: same 30 orders twice, seats swapped, totals decide. With a
+// Fork Lab override the whole 60-order duel re-simulates around the one
+// forced bid; without one it is the original replayable duel.
+export function runDuel(botX, botY, seed, override = null) {
   const orders = ordersFromSeed(seed);
-  const first = playSequence(orders, botX, botY, seed, 1);
-  const second = playSequence(orders, botY, botX, seed, 2);
+  const first = playSequence(orders, botX, botY, seed, 1, override);
+  const second = playSequence(orders, botY, botX, seed, 2, override);
   const totalOf = (bot) => first.seats.concat(second.seats)
     .filter((s) => s.botId === bot.id).reduce((n, s) => n + s.score, 0);
   const wonOf = (bot) => first.seats.concat(second.seats)
@@ -138,7 +150,7 @@ export function runDuel(botX, botY, seed) {
   const winnerBotId = totals[botX.id] === totals[botY.id] ? null
     : (totals[botX.id] > totals[botY.id] ? botX.id : botY.id);
   return {
-    seed, botA: botX.id, botB: botY.id, orders,
+    seed, botA: botX.id, botB: botY.id, orders, fork: override,
     playings: [first, second], totals,
     ordersWon: { [botX.id]: wonOf(botX), [botY.id]: wonOf(botY) },
     winnerBotId, draw: winnerBotId === null,

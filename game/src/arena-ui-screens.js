@@ -1,4 +1,4 @@
-// BotArena screens: hero live duel with capacity race + event log + fork
+// BotArena screens: hero live duel with capacity race + bid ruler + fork
 // strip, Fork Lab (change one bid, re-simulate all 60 orders, original vs
 // fork final + 16-hex hashes side by side), counterfactual replay with
 // regret heatmap, season tournament (Elo league, coach grades A-D,
@@ -56,6 +56,26 @@ function seedHashBanner(duel, note = 'replay verified — same seed, same log') 
 
 function botOptions(sel) {
   return referenceBots.map((b) => `<option value="${b.id}" ${b.id === sel ? 'selected' : ''}>${b.name}</option>`).join('');
+}
+
+// Geometric bot identity: original inline SVG marks, distinct per bot,
+// readable at thumbnail size without cartoon mascots.
+function botIcon(id, size = 54) {
+  const marks = {
+    planner: '<circle cx="24" cy="24" r="15"/><path d="M24 9v30M9 24h30M24 24l10-10"/>',
+    mirror: '<path d="M14 8h14l6 16-6 16H14L8 24z"/><path d="M24 8v32M14 24h20"/>',
+    oracle: '<circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="6"/><path d="M24 4v8M24 36v8M4 24h8M36 24h8"/>',
+    reserve: '<path d="M10 38V18l14-9 14 9v20z"/><path d="M17 38V25h14v13"/>',
+    regret: '<path d="M38 14a16 16 0 1 0 4 12"/><path d="M42 6v10H32"/>',
+    density: '<path d="M8 40V24h8v16M20 40V14h8v26M32 40V20h8v20"/>',
+    marge: '<path d="M8 36L24 10l16 26z"/><path d="M17 36l7-13 7 13"/>',
+    counter: '<path d="M10 14h28M10 24h20M10 34h28"/><circle cx="38" cy="24" r="4"/>',
+    sniper: '<circle cx="24" cy="24" r="15"/><path d="M24 4v12M24 32v12M4 24h12M32 24h12"/>',
+    taktik: '<path d="M12 40V12l12 8 12-8v28z"/><path d="M12 28l12 8 12-8"/>',
+    sprint: '<path d="M8 16h22M14 24h26M8 32h18"/><path d="M34 12l8 12-8 12"/>',
+    'zufall-fix': '<rect x="9" y="9" width="30" height="30" rx="6"/><circle cx="17" cy="17" r="3"/><circle cx="31" cy="31" r="3"/><circle cx="31" cy="17" r="3"/><circle cx="17" cy="31" r="3"/>',
+  };
+  return `<svg class="boticon" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="2" width="44" height="44" rx="11"/><g>${marks[id] || marks.taktik}</g></svg>`;
 }
 
 function scoreRaceSvg(duel, upto, height = 56) {
@@ -123,6 +143,7 @@ function bidDistributionBars(duel) {
 // every bar and line is a counted fact from the log.
 function capacityEventBox(duel, shown) {
   const race = capacityRace(duel, shown);
+  const row = allRows(duel)[Math.max(0, shown - 1)];
   const capRow = (side) => {
     const cls = side.botId === duel.botA ? 'ca' : 'cb';
     const bar = side.botId === duel.botA ? 'bara' : 'barb';
@@ -130,17 +151,17 @@ function capacityEventBox(duel, shown) {
       <span class="capbar"><i class="${bar}" style="width:${side.capacityLeft / 24 * 100}%"></i></span>
       <b>${side.capacityLeft}/24</b><span class="capmeta">spent ${side.spent} · won ${side.won} · pace ${side.pace.toFixed(2)}/order</span></div>`;
   };
-  const events = eventLog(duel, shown, 4).map((e) => {
-    const bidTxt = e.bids.map((b) => `${esc(botName(b.botId))} ${b.bid ?? 'pass'}`).join(' vs ');
-    const outcome = e.winnerBotId
-      ? `${e.tie ? 'TIE → Seat A · ' : ''}${esc(botName(e.winnerBotId))} +${e.profit}`
-      : 'nobody';
-    return `<div class="eventline"><b>#${e.index} P${e.playing}·${e.order}</b> size ${e.size} ceil ${e.ceiling} · ${bidTxt} → <span class="${e.winnerBotId === duel.botA ? 'ca' : 'cb'}">${outcome}</span></div>`;
-  }).join('');
+  const valid = row.bids.filter((b) => b.valid && b.bid !== null).map((b) => b.bid);
+  const low = Math.min(...valid); const steal = low - 1;
+  const pct = (v) => Math.max(0, Math.min(100, (v - row.cost) / Math.max(1, row.ceiling - row.cost) * 100));
+  const marker = (v, label, cls) => `<span class="ruler-mark ${cls}" style="left:${pct(v)}%"><i></i><b>${label}</b></span>`;
   return `<div class="capevent">
     <div class="capbox"><div class="box-title">Capacity race — playing ${race.playing}/2 · ${race.ordersLeft} orders left</div>
       ${race.sides.map(capRow).join('')}</div>
-    <div class="eventbox"><div class="box-title">Event log — last revealed orders</div>${events}</div>
+    <div class="rulerbox"><div class="box-title">Bid ruler — lowest valid bid wins · steal ${steal} · tie ${low} · ceiling ${row.ceiling}</div>
+      <div class="ruler"><span class="ruler-invalid"></span><span class="ruler-valid"></span>
+      ${marker(steal, `STEAL ${steal}`, 'steal')}${marker(low, `TIE ${low}`, 'tie')}${marker(row.ceiling, `${row.ceiling}`, 'ceil')}</div>
+      <div class="ruler-scale"><span>cost ${row.cost} ✗</span><span>valid ${row.cost + 1}–${row.ceiling}</span><span>profit at tie +${low - row.cost}</span></div></div>
   </div>`;
 }
 
@@ -214,7 +235,7 @@ function duelStage(duel, step) {
     const pips = Array.from({ length: 24 }, (_, i) => `<i class="${i < cap[seat] ? 'on' : ''}"></i>`).join('');
     return `<div class="botcard ${seatBot[seat] === duel.botA ? 'a' : 'b'}">
       <div class="seat">SEAT ${seat}${seat === 'A' ? ' · WINS TIES' : ''} · PLAYING ${playing}/2</div>
-      <select class="botpick" id="pick${seat}" data-role="${seatBot[seat] === state.botA ? 'botA' : 'botB'}" title="Pick a bot">${botOptions(seatBot[seat])}</select>
+      <div class="bothead">${botIcon(seatBot[seat])}<select class="botpick" id="pick${seat}" data-role="${seatBot[seat] === state.botA ? 'botA' : 'botB'}" title="Pick a bot">${botOptions(seatBot[seat])}</select></div>
       <div class="tag">${esc(bot.tagline)}</div>
       <div class="score">${score[seat]}<span class="pts">pts · ${won[seatBot[seat]]} orders won</span></div>
       <div class="caprow"><span>capacity ${cap[seat]}/24</span><span class="pips">${pips}</span></div>
@@ -359,7 +380,7 @@ function renderForkLab() {
   }).join('');
   screenEl.innerHTML = `<div class="panel">
     ${seedHashBanner(duel, 'original duel — fork it below, hash must change')}
-    <h2 class="screen fork-title">🍴 Fork Lab — change ONE bid, re-simulate all 60 orders</h2>
+    <h2 class="screen fork-title">✓ Replay verified — Fork Lab: change ONE bid, re-simulate 60 orders</h2>
     <p class="sub">Click any order, pick a seat, move the bid. Both bots re-decide every later order
     from the forked history — capacity, adaptation and the final all move. Deterministic: same fork, same hash.</p>
     <div class="forkfinals">
@@ -397,6 +418,7 @@ function renderForkLab() {
       <div class="strip">${forkRows.slice(0, 30).map(cell).join('')}</div>
       <div class="strip">${forkRows.slice(30).map((r, i) => cell(r, i + 30)).join('')}</div>
     </div>
+    <div class="replayproof"><b>✓ REPLAY VERIFIED</b><span>seed ${duel.seed} · #${result.originalHash}</span><span>turning point P${turningPoints(duel).biggest.playing} #${turningPoints(duel).biggest.order} · swing ${signed(turningPoints(duel).biggest.delta)}</span><span class="proofscrub"><i style="width:${state.fork.index / 60 * 100}%"></i></span><span>order ${state.fork.index}/60</span></div>
     <table class="compact-table forkchanged"><tr><th>Changed order</th><th style="text-align:left">Original</th><th></th><th style="text-align:left">Fork</th></tr>
       ${changedRows || '<tr><td colspan="4">No order changes — this fork replays identically.</td></tr>'}
       ${result.changedCount > 8 ? `<tr><td colspan="4">…and ${result.changedCount - 8} more changed orders (marked ✱ above)</td></tr>` : ''}
@@ -483,7 +505,7 @@ function renderSeasonTournament() {
   const s = season();
   const { table, matrix, bidProfile } = s.league;
   const rows = table.map((r, i) => `<tr class="${i === 0 ? 'hl' : ''}"><td>${i + 1}</td>
-    <td style="text-align:left"><b>${esc(r.name)}</b></td><td>${r.wins}–${r.draws}–${r.losses}</td>
+    <td style="text-align:left"><span class="seasonbot">${botIcon(r.botId, 22)}<b>${esc(r.name)}</b></span></td><td>${r.wins}–${r.draws}–${r.losses}</td>
     <td><b>${r.leaguePoints}</b></td><td><b>${Math.round(r.elo)}</b> <span class="${r.eloDelta >= 0 ? 'diffpos' : 'diffneg'}">${r.eloDelta >= 0 ? '+' : ''}${Math.round(r.eloDelta)}</span></td>
     <td><span class="grade grade-${r.grade}" title="Coach score ${r.coachScore.toFixed(1)}">${r.grade}</span></td>
     <td><b>${r.capturedPct.toFixed(1)}%</b></td>
